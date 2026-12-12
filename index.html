@@ -59,7 +59,7 @@
     }
     h1 { margin: 0 0 6px; font-size: 1.5rem; color: var(--dark-red); }
     p.subtitle { margin: 0 0 18px; font-size: 0.9rem; color: #555; }
-    textarea, select {
+    textarea, select, .link-input {
       width: 100%;
       padding: 12px;
       border: 2px solid #dcdde1;
@@ -69,6 +69,46 @@
       background: #fff;
     }
     textarea { min-height: 120px; resize: vertical; }
+    .link-box {
+      background: #f4f1ea;
+      border: 1.5px solid #dcdde1;
+      border-radius: 14px;
+      padding: 12px;
+      margin: 12px 0 14px;
+      text-align: left;
+    }
+    .link-box label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--dark-red);
+      margin-bottom: 6px;
+    }
+    .link-input {
+      font-size: 0.82rem;
+      margin-bottom: 8px;
+      color: #2c3e50;
+    }
+    .perm-code {
+      width: 100%;
+      min-height: 92px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1.5px solid #dcdde1;
+      background: #fff;
+      color: #2c3e50;
+      margin-bottom: 8px;
+      resize: vertical;
+    }
+    .copy-status {
+      font-size: 0.8rem;
+      color: var(--green);
+      font-weight: 600;
+      min-height: 18px;
+      margin-top: 4px;
+    }
     button {
       width: 100%;
       padding: 13px 16px;
@@ -83,7 +123,8 @@
     button:active { transform: scale(0.98); }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary { background: var(--red); color: #fff; }
-    .btn-green { background: var(--green); color: #fff; }
+    .btn-green { background: var(--green); color: #fff; margin-bottom: 8px; }
+    .btn-gold { background: #d4ac0d; color: #fff; margin-bottom: 6px; }
     .btn-outline { background: transparent; border: 2px solid var(--red); color: var(--red); font-size: 0.9rem; padding: 10px; }
     .wheel-wrap {
       position: relative;
@@ -162,12 +203,24 @@
       <textarea id="namesInput" placeholder="Enter each participant's name on a new line:&#10;Nikita&#10;Mia&#10;Bianca&#10;Aliesha&#10;Nathaniel"></textarea>
       <button class="btn-primary" onclick="createRaffle()">Create Raffle &amp; Get Share Link</button>
       <div class="notice">
-        <strong>How it works:</strong> Each person gets a pre-assigned secret match hidden inside the link so nobody ever draws the same name or themselves—even on different phones!
+        <strong>How it works:</strong> Enter your list once, copy the Permanent Code Block into this file so the list never resets for anyone opening your GitHub Pages link.
       </div>
     </div>
 
     <!-- SPIN VIEW -->
     <div id="spinView" class="hidden">
+      <div class="link-box" id="adminShareBox">
+        <label for="shareLinkField">Shareable Link (with # code):</label>
+        <input id="shareLinkField" class="link-input" type="text" readonly onclick="this.select()" />
+        <button class="btn-green" onclick="copyShareLink()">📋 Copy Link for Messenger</button>
+
+        <label for="permanentCodeField" style="margin-top:10px;">Permanent Code Block (paste into index.html to lock list forever):</label>
+        <textarea id="permanentCodeField" class="perm-code" readonly onclick="this.select()"></textarea>
+        <button class="btn-gold" onclick="copyPermanentCode()">🔒 Copy Permanent Code Block</button>
+
+        <div id="copyStatus" class="copy-status"></div>
+      </div>
+
       <label for="playerSelect" style="display:block; text-align:left; font-weight:600; margin-bottom:6px;">
         1. Select your name:
       </label>
@@ -186,20 +239,21 @@
         <div style="font-size:0.8rem; color:#555;">Take a screenshot so you don't forget!</div>
       </div>
 
-      <button class="btn-green" onclick="copyShareLink()">📋 Copy Link for Messenger</button>
-      <button class="btn-outline" onclick="resetToSetup()">Start a New List</button>
+      <button id="newListBtn" class="btn-outline" onclick="resetToSetup()">Start a New List</button>
 
       <div class="status-list" id="statusList"></div>
     </div>
   </div>
 
   <script>
+    // Replace `null` below with your copied PERMANENT_RAFFLE block so the list is permanent for everyone.
+    const PERMANENT_RAFFLE = null;
+
     const COLORS = ["#c0392b", "#1e8449", "#d4ac0d", "#2874a6", "#884ea0", "#ca6f1e", "#117864", "#a93226"];
-    let state = { names: [], pairs: {}, spun: [] };
+    let state = { names: [], pairs: {}, spun: [], isPermanent: false };
     let currentRotation = 0;
     let isSpinning = false;
 
-    // --- WEB AUDIO "FELIZ NAVIDAD" SYNTHESIZER ---
     let audioCtx = null;
     let isMusicPlaying = false;
     let musicLoopTimer = null;
@@ -209,34 +263,39 @@
       C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00
     };
 
-    // Upbeat chorus melody of "Feliz Navidad" in C Major (note, duration in beats)
     const FELIZ_MELODY = [
-      // "Fe-liz Na-vi-dad"
       ["G4", 0.5], ["C5", 0.5], ["B4", 0.5], ["C5", 0.5], ["A4", 1.5], [null, 0.5],
-      // "Fe-liz Na-vi-dad"
       ["A4", 0.5], ["D5", 0.5], ["C5", 0.5], ["D5", 0.5], ["B4", 1.5], [null, 0.5],
-      // "Fe-liz Na-vi-dad, pros-pe-ro a-no y fe-li-ci-dad"
       ["G4", 0.5], ["E5", 0.5], ["D5", 0.5], ["E5", 0.5], ["C5", 1.0],
       ["A4", 0.5], ["A4", 0.5], ["D5", 0.5], ["D5", 0.5], ["C5", 0.5], ["B4", 0.5], ["C5", 1.5], [null, 0.5],
-      // "I wan-na wish you a Mer-ry Christ-mas"
       ["E5", 0.5], ["E5", 0.5], ["E5", 0.5], ["E5", 0.5], ["D5", 0.5], ["C5", 0.5], ["A4", 0.5], ["A4", 0.5], [null, 0.5],
-      // "I wan-na wish you a Mer-ry Christ-mas"
       ["D5", 0.5], ["D5", 0.5], ["D5", 0.5], ["D5", 0.5], ["C5", 0.5], ["B4", 0.5], ["G4", 0.5], ["G4", 0.5], [null, 0.5],
-      // "I wan-na wish you a Mer-ry Christ-mas from the bot-tom of my heart"
       ["C5", 0.5], ["C5", 0.5], ["C5", 0.5], ["C5", 0.5], ["B4", 0.5], ["A4", 0.5], ["G4", 0.5], ["A4", 0.5],
       ["A4", 0.5], ["B4", 0.5], ["C5", 0.5], ["D5", 0.5], ["C5", 2.0], [null, 1.0]
     ];
 
-    function initAudio() {
+    async function unlockAudio() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return null;
       if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        audioCtx = new AudioContextClass();
       }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
+      if (audioCtx.state !== "running") {
+        try {
+          await audioCtx.resume();
+        } catch (err) {}
       }
+      try {
+        const buffer = audioCtx.createBuffer(1, 1, 22050);
+        const source = audioCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(audioCtx.destination);
+        source.start(0);
+      } catch (err) {}
+      return audioCtx;
     }
 
-    function playTone(freq, startTime, duration, volume = 0.12) {
+    function playTone(freq, startTime, duration, volume = 0.22) {
       if (!audioCtx || !freq) return;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -244,7 +303,7 @@
       osc.frequency.setValueAtTime(freq, startTime);
 
       gain.gain.setValueAtTime(0.001, startTime);
-      gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 0.92);
 
       osc.connect(gain);
@@ -253,29 +312,32 @@
       osc.stop(startTime + duration);
     }
 
-    function scheduleFelizNavidad() {
+    async function scheduleFelizNavidad() {
+      clearTimeout(musicLoopTimer);
       if (!isMusicPlaying) return;
-      initAudio();
+      const ctx = await unlockAudio();
+      if (!ctx || !isMusicPlaying) return;
+
       const beatSec = 0.34;
-      let cursor = audioCtx.currentTime + 0.05;
+      let cursor = ctx.currentTime + 0.06;
 
       FELIZ_MELODY.forEach(([note, beats]) => {
         const dur = beats * beatSec;
         if (note && NOTES[note]) {
-          playTone(NOTES[note], cursor, dur, 0.13);
+          playTone(NOTES[note], cursor, dur, 0.22);
         }
         cursor += dur;
       });
 
-      const totalMs = (cursor - audioCtx.currentTime) * 1000;
+      const totalMs = Math.max(500, (cursor - ctx.currentTime) * 1000);
       musicLoopTimer = setTimeout(scheduleFelizNavidad, totalMs);
     }
 
-    function startMusic() {
+    async function startMusic() {
       if (isMusicPlaying) return;
       isMusicPlaying = true;
       updateMusicButton();
-      scheduleFelizNavidad();
+      await scheduleFelizNavidad();
     }
 
     function stopMusic() {
@@ -284,12 +346,11 @@
       updateMusicButton();
     }
 
-    function toggleMusic() {
-      initAudio();
+    async function toggleMusic() {
       if (isMusicPlaying) {
         stopMusic();
       } else {
-        startMusic();
+        await startMusic();
       }
     }
 
@@ -304,15 +365,15 @@
       }
     }
 
-    function playWinChime() {
-      initAudio();
-      const now = audioCtx.currentTime;
+    async function playWinChime() {
+      const ctx = await unlockAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime + 0.02;
       [NOTES.C5, NOTES.E5, NOTES.G5, NOTES.C5 * 2].forEach((freq, idx) => {
-        playTone(freq, now + idx * 0.09, 0.35, 0.15);
+        playTone(freq, now + idx * 0.09, 0.35, 0.24);
       });
     }
 
-    // --- RAFFLE & WHEEL LOGIC ---
     function encodeData(obj) {
       const json = JSON.stringify(obj);
       return btoa(encodeURIComponent(json));
@@ -343,7 +404,22 @@
       return pairs;
     }
 
-    function createRaffle() {
+    function formatPermanentSnippet(names, pairs) {
+      return `const PERMANENT_RAFFLE = ${JSON.stringify({ names, pairs }, null, 2)};`;
+    }
+
+    function refreshShareFields() {
+      const linkField = document.getElementById("shareLinkField");
+      if (linkField) {
+        linkField.value = window.location.href;
+      }
+      const permField = document.getElementById("permanentCodeField");
+      if (permField && state.names.length >= 3) {
+        permField.value = formatPermanentSnippet(state.names, state.pairs);
+      }
+    }
+
+    async function createRaffle() {
       const raw = document.getElementById("namesInput").value;
       const names = [...new Set(raw.split(/\n|,/).map(n => n.trim()).filter(Boolean))];
       if (names.length < 3) {
@@ -353,12 +429,15 @@
       state = {
         names,
         pairs: generateDerangement(names),
-        spun: []
+        spun: [],
+        isPermanent: false
       };
       localStorage.setItem("xmas_spun_" + names.join("|"), JSON.stringify([]));
       updateUrlHash();
-      startMusic();
+      await startMusic();
       loadSpinView();
+      refreshShareFields();
+      setCopyStatus("Raffle created! Copy the Permanent Code Block to lock this list forever.");
     }
 
     function updateUrlHash() {
@@ -369,6 +448,17 @@
     function loadSpinView() {
       document.getElementById("setupView").classList.add("hidden");
       document.getElementById("spinView").classList.remove("hidden");
+
+      const shareBox = document.getElementById("adminShareBox");
+      const newListBtn = document.getElementById("newListBtn");
+      if (state.isPermanent) {
+        shareBox.classList.add("hidden");
+        newListBtn.classList.add("hidden");
+      } else {
+        shareBox.classList.remove("hidden");
+        newListBtn.classList.remove("hidden");
+        refreshShareFields();
+      }
 
       const storageKey = "xmas_spun_" + state.names.join("|");
       state.spun = JSON.parse(localStorage.getItem(storageKey) || "[]");
@@ -381,9 +471,11 @@
       renderStatus();
     }
 
-    function onPlayerChange() {
-      // Unlock and start Feliz Navidad on first interaction if not already playing
-      if (!isMusicPlaying) startMusic();
+    async function onPlayerChange() {
+      await unlockAudio();
+      if (!isMusicPlaying) {
+        await startMusic();
+      }
 
       const player = document.getElementById("playerSelect").value;
       const resultBox = document.getElementById("resultBox");
@@ -446,7 +538,7 @@
       });
     }
 
-    function spinWheel() {
+    async function spinWheel() {
       if (isSpinning) return;
       const player = document.getElementById("playerSelect").value;
       if (!player) {
@@ -454,7 +546,10 @@
         return;
       }
 
-      if (!isMusicPlaying) startMusic();
+      await unlockAudio();
+      if (!isMusicPlaying) {
+        await startMusic();
+      }
 
       const target = state.pairs[player];
       const candidates = state.names.filter(n => n !== player);
@@ -476,14 +571,14 @@
       const canvas = document.getElementById("wheelCanvas");
       canvas.style.transform = `rotate(${currentRotation}deg)`;
 
-      setTimeout(() => {
+      setTimeout(async () => {
         isSpinning = false;
         if (!state.spun.includes(player)) {
           state.spun.push(player);
           const storageKey = "xmas_spun_" + state.names.join("|");
           localStorage.setItem(storageKey, JSON.stringify(state.spun));
         }
-        playWinChime();
+        await playWinChime();
         document.getElementById("matchedName").textContent = target;
         document.getElementById("resultBox").classList.remove("hidden");
         document.getElementById("spinBtn").textContent = "Already Spun!";
@@ -500,22 +595,59 @@
         }).join("");
     }
 
+    function setCopyStatus(msg) {
+      const el = document.getElementById("copyStatus");
+      if (el) el.textContent = msg;
+    }
+
+    function copyTextFromField(fieldId, successMsg, fallbackMsg) {
+      const input = document.getElementById(fieldId);
+      const text = input ? input.value : "";
+      if (!text) return;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          setCopyStatus(successMsg);
+        }).catch(() => {
+          input.focus();
+          input.select();
+          setCopyStatus(fallbackMsg);
+        });
+      } else {
+        input.focus();
+        input.select();
+        setCopyStatus(fallbackMsg);
+      }
+    }
+
     function copyShareLink() {
-      const url = window.location.href;
+      refreshShareFields();
+      const url = document.getElementById("shareLinkField").value;
       if (url.startsWith("file://") || url.startsWith("about:")) {
+        setCopyStatus("Upload index.html to GitHub Pages first so it has an https:// link.");
         alert("Upload this index.html file to GitHub Pages first so it has an https:// link that works in Messenger!");
         return;
       }
-      navigator.clipboard.writeText(url).then(() => {
-        alert("Link copied! Paste it into your Messenger group chat.");
-      }).catch(() => {
-        prompt("Copy this link for Messenger:", url);
-      });
+      copyTextFromField(
+        "shareLinkField",
+        "✓ Link copied! Paste it into your Messenger group chat.",
+        "Link highlighted—tap Copy on the text to copy it."
+      );
+    }
+
+    function copyPermanentCode() {
+      refreshShareFields();
+      copyTextFromField(
+        "permanentCodeField",
+        "✓ Permanent code copied! Paste it over `const PERMANENT_RAFFLE = null;` in index.html.",
+        "Permanent code highlighted—tap Copy on the text to copy it."
+      );
     }
 
     function resetToSetup() {
       if (!confirm("Create a brand new raffle list? Existing links will still work separately.")) return;
       history.replaceState(null, "", window.location.pathname);
+      setCopyStatus("");
       document.getElementById("spinView").classList.add("hidden");
       document.getElementById("setupView").classList.remove("hidden");
     }
@@ -525,12 +657,21 @@
     }
 
     window.addEventListener("DOMContentLoaded", () => {
+      if (PERMANENT_RAFFLE && Array.isArray(PERMANENT_RAFFLE.names) && PERMANENT_RAFFLE.pairs) {
+        state.names = PERMANENT_RAFFLE.names;
+        state.pairs = PERMANENT_RAFFLE.pairs;
+        state.isPermanent = true;
+        loadSpinView();
+        return;
+      }
+
       const hash = window.location.hash.slice(1);
       if (hash) {
         const decoded = decodeData(hash);
         if (decoded && Array.isArray(decoded.n) && decoded.p) {
           state.names = decoded.n;
           state.pairs = decoded.p;
+          state.isPermanent = false;
           loadSpinView();
           return;
         }
